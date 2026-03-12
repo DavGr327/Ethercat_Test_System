@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EtherCAT Diagnostic Tool</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.5.4/socket.io.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --primary: #3b82f6;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --purple: #8b5cf6;
+        }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; }
+        .status-ok { color: #10b981; }
+        .status-warn { color: #f59e0b; }
+        .status-error { color: #ef4444; }
+        
+        .card {
+            background: linear-gradient(145deg, #1e293b, #0f172a);
+            border: 1px solid #334155;
+            border-radius: 16px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+        
+        .btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            padding: 0.75rem 1.25rem;
+            border-radius: 12px;
+            font-weight: 600;
+            transition: all 0.2s ease;
+            border: none;
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+        .btn:active { transform: translateY(0); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #3b82f6, #2563eb);
+            color: white;
+        }
+        .btn-success {
+            background: linear-gradient(135deg, #10b981, #059669);
+            color: white;
+        }
+        .btn-warning {
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+            color: white;
+        }
+        .btn-danger {
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+            color: white;
+        }
+        .btn-purple {
+            background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+            color: white;
+        }
+        .btn-outline {
+            background: transparent;
+            border: 2px solid #475569;
+            color: #94a3b8;
+        }
+        .btn-outline:hover {
+            border-color: #3b82f6;
+            color: #3b82f6;
+            background: rgba(59, 130, 246, 0.1);
+        }
+        
+        .btn-sm { padding: 0.5rem 1rem; font-size: 0.8rem; }
+        .btn-lg { padding: 1rem 1.5rem; font-size: 1rem; }
+        
+        .interface-card {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 10px;
+            padding: 0.75rem 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            transition: all 0.2s ease;
+        }
+        .interface-card:hover { border-color: #3b82f6; }
+        .interface-card.active { border-color: #10b981; background: rgba(16, 185, 129, 0.1); }
+        
+        .badge {
+            padding: 0.25rem 0.5rem;
+            border-radius: 6px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+        .badge-success { background: rgba(16, 185, 129, 0.2); color: #10b981; }
+        .badge-danger { background: rgba(239, 68, 68, 0.2); color: #ef4444; }
+        .badge-primary { background: rgba(59, 130, 246, 0.2); color: #3b82f6; }
+        .badge-warning { background: rgba(245, 158, 11, 0.2); color: #f59e0b; }
+        
+        .table-container {
+            overflow-x: auto;
+            border-radius: 12px;
+            border: 1px solid #334155;
+        }
+        .table-container table { width: 100%; border-collapse: collapse; }
+        .table-container th {
+            background: #1e293b;
+            padding: 1rem;
+            text-align: left;
+            font-weight: 600;
+            color: #94a3b8;
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .table-container td {
+            padding: 1rem;
+            border-top: 1px solid #1e293b;
+        }
+        .table-container tr:hover { background: rgba(59, 130, 246, 0.05); }
+        
+        .log-entry {
+            background: #1e293b;
+            border-radius: 10px;
+            padding: 1rem;
+            border-left: 4px solid #3b82f6;
+            animation: slideIn 0.3s ease;
+        }
+        .log-entry.success { border-left-color: #10b981; }
+        .log-entry.warning { border-left-color: #f59e0b; }
+        .log-entry.error { border-left-color: #ef4444; }
+        
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(-10px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .pulse { animation: pulse 2s infinite; }
+        .spin { animation: spin 1s linear infinite; }
+        
+        .stat-card {
+            background: linear-gradient(145deg, #1e293b, #0f172a);
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 1rem;
+            text-align: center;
+        }
+        .stat-value { font-size: 2rem; font-weight: 700; }
+        .stat-label { font-size: 0.8rem; color: #64748b; margin-top: 0.25rem; }
+        
+        .ring-status {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            font-weight: 600;
+        }
+        .ring-status.closed { background: rgba(16, 185, 129, 0.1); color: #10b981; }
+        .ring-status.open { background: rgba(239, 68, 68, 0.1); color: #ef4444; }
+        
+        .section-title {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+            color: #f1f5f9;
+        }
+        .section-title i { font-size: 1rem; }
+        
+        .codesys-control {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-gray-100 min-h-screen">
+    <!-- Header -->
+    <header class="bg-slate-800/80 backdrop-blur-sm border-b border-slate-700 sticky top-0 z-50">
+        <div class="container mx-auto px-4 py-3">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-3">
+                    <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-xl flex items-center justify-center">
+                        <i class="fas fa-network-wired text-white"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-lg font-bold">EtherCAT Diagnostic</h1>
+                        <p class="text-xs text-slate-400">Raspberry Pi + CODESYS</p>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <div id="connectionStatus" class="flex items-center space-x-2 text-sm">
+                        <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+                        <span class="text-slate-400">Connessione...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="container mx-auto px-4 py-6 space-y-6">
+        <!-- Top Stats Bar -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="stat-card">
+                <div class="stat-value text-blue-400" id="statDevices">0</div>
+                <div class="stat-label">Dispositivi</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value text-green-400" id="statOnline">0</div>
+                <div class="stat-label">Online</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value text-yellow-400" id="statInterfaces">0</div>
+                <div class="stat-label">Interfacce</div>
+            </div>
+            <div class="stat-card">
+                <div id="statRing" class="ring-status open">
+                    <i class="fas fa-unlink"></i>
+                    <span>Anello Aperto</span>
+                </div>
+                <div class="stat-label mt-2">Stato Anello</div>
+            </div>
+        </div>
+
+        <!-- System Info Bar -->
+        <div class="card">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <div class="flex flex-wrap items-center gap-6 text-sm">
+                    <div class="flex items-center gap-2">
+                        <i class="fas fa-server text-slate-500"></i>
+                        <span class="text-slate-400">Host:</span>
+                        <span id="sysHostname" class="font-semibold">-</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <i class="fab fa-python text-slate-500"></i>
+                        <span class="text-slate-400">Python:</span>
+                        <span id="sysPython">-</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <i class="fas fa-microchip text-slate-500"></i>
+                        <span class="text-slate-400">pysoem:</span>
+                        <span id="sysPysoem">-</span>
+                    </div>
+                </div>
+                <div class="codesys-control">
+                    <span class="text-sm text-slate-400">CODESYS:</span>
+                    <span id="codesysIndicator" class="badge">-</span>
+                    <button id="btnCodesysToggle" class="btn btn-sm btn-outline">
+                        <i class="fas fa-power-off"></i>
+                        <span>Stop</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Left Column -->
+            <div class="space-y-6">
+                <!-- Interfaces -->
+                <div class="card">
+                    <div class="section-title">
+                        <i class="fas fa-ethernet text-blue-400"></i>
+                        <span>Interfacce di Rete</span>
+                        <button id="btnDetectEC" class="ml-auto btn btn-sm btn-outline" title="Rileva EtherCAT">
+                            <i class="fas fa-magic"></i>
+                        </button>
+                    </div>
+                    <div id="interfacesList" class="space-y-2 mb-4">
+                        <div class="text-slate-500 text-sm">Caricamento...</div>
+                    </div>
+                    <div class="border-t border-slate-700 pt-4">
+                        <label class="block text-sm text-slate-400 mb-2">Interfaccia per scansione:</label>
+                        <select id="scanInterface" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-4 py-3 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition">
+                            <option value="">Seleziona interfaccia...</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="card">
+                    <div class="section-title">
+                        <i class="fas fa-bolt text-yellow-400"></i>
+                        <span>Azioni</span>
+                    </div>
+                    <div class="grid grid-cols-1 gap-3">
+                        <button id="btnScan" class="btn btn-primary btn-lg">
+                            <i class="fas fa-search"></i>
+                            <span>Scansiona EtherCAT</span>
+                        </button>
+                        <div class="grid grid-cols-2 gap-3">
+                            <button id="btnTestRing" class="btn btn-warning">
+                                <i class="fas fa-ring"></i>
+                                <span>Test Anello</span>
+                            </button>
+                            <button id="btnTestLinks" class="btn btn-success">
+                                <i class="fas fa-link"></i>
+                                <span>Test Link</span>
+                            </button>
+                        </div>
+                        <button id="btnFullDiag" class="btn btn-purple">
+                            <i class="fas fa-stethoscope"></i>
+                            <span>Diagnostica Completa</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Ring Status Detail -->
+                <div class="card">
+                    <div class="section-title">
+                        <i class="fas fa-circle-notch text-purple-400"></i>
+                        <span>Dettaglio Anello</span>
+                    </div>
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between p-3 bg-slate-800 rounded-lg">
+                            <span class="text-slate-400">Porta Primaria</span>
+                            <span id="ringPrimary" class="font-semibold">-</span>
+                        </div>
+                        <div class="flex items-center justify-between p-3 bg-slate-800 rounded-lg">
+                            <span class="text-slate-400">Porta Ridondanza</span>
+                            <span id="ringRedundancy" class="font-semibold">-</span>
+                        </div>
+                        <div id="ringBreakInfo" class="hidden p-3 bg-red-900/20 border border-red-800 rounded-lg text-sm">
+                            <i class="fas fa-exclamation-triangle text-red-400 mr-2"></i>
+                            <span id="ringBreakText">-</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column -->
+            <div class="lg:col-span-2 space-y-6">
+                <!-- Devices Table -->
+                <div class="card">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="section-title mb-0">
+                            <i class="fas fa-microchip text-green-400"></i>
+                            <span>Dispositivi EtherCAT</span>
+                        </div>
+                        <span id="slaveCount" class="badge badge-primary">0 dispositivi</span>
+                    </div>
+                    <div class="table-container">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Nome</th>
+                                    <th>Stato</th>
+                                    <th>Produttore</th>
+                                    <th>Product Code</th>
+                                </tr>
+                            </thead>
+                            <tbody id="slavesTable">
+                                <tr>
+                                    <td colspan="5" class="text-center py-12 text-slate-500">
+                                        <i class="fas fa-search text-4xl mb-3 block opacity-50"></i>
+                                        <p>Esegui una scansione per vedere i dispositivi</p>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Results Log -->
+                <div class="card">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="section-title mb-0">
+                            <i class="fas fa-clipboard-list text-cyan-400"></i>
+                            <span>Risultati Test</span>
+                        </div>
+                        <button id="btnClearLog" class="btn btn-sm btn-outline">
+                            <i class="fas fa-trash"></i>
+                            <span>Pulisci</span>
+                        </button>
+                    </div>
+                    <div id="resultsLog" class="space-y-3 max-h-80 overflow-y-auto pr-2">
+                        <div class="text-slate-500 text-sm text-center py-8">
+                            <i class="fas fa-clipboard text-3xl mb-2 block opacity-50"></i>
+                            Nessun risultato
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 hidden">
+        <div class="bg-slate-800 rounded-2xl p-8 flex flex-col items-center shadow-2xl border border-slate-700">
+            <div class="w-16 h-16 border-4 border-blue-500 border-t-transparent rounded-full spin mb-4"></div>
+            <span id="loadingText" class="text-lg">Operazione in corso...</span>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="fixed bottom-4 right-4 space-y-2 z-50"></div>
+
+    <script>
+        // =================================================================
+        // Configuration
+        // =================================================================
+        const API_BASE = '';
+        let socket = null;
+        let detectedEthercatInterface = null;
+
+        // =================================================================
+        // Utility Functions
+        // =================================================================
+        function showLoading(text = 'Operazione in corso...') {
+            document.getElementById('loadingText').textContent = text;
+            document.getElementById('loadingOverlay').classList.remove('hidden');
+        }
+
+        function hideLoading() {
+            document.getElementById('loadingOverlay').classList.add('hidden');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-blue-600',
+                success: 'bg-green-600',
+                warning: 'bg-yellow-600',
+                error: 'bg-red-600'
+            };
+            const icons = {
+                info: 'fa-info-circle',
+                success: 'fa-check-circle',
+                warning: 'fa-exclamation-triangle',
+                error: 'fa-times-circle'
+            };
+            toast.className = `${colors[type]} px-4 py-3 rounded-xl shadow-lg flex items-center space-x-3 text-white`;
+            toast.style.animation = 'slideIn 0.3s ease';
+            toast.innerHTML = `
+                <i class="fas ${icons[type]}"></i>
+                <span>${message}</span>
+            `;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.3s';
+                setTimeout(() => toast.remove(), 300);
+            }, 4000);
+        }
+
+        function formatState(state, hasError) {
+            const states = {
+                'OP': { class: 'badge-success', icon: 'fa-check-circle', label: 'OP' },
+                'SAFE-OP': { class: 'badge-warning', icon: 'fa-exclamation-circle', label: 'SAFE-OP' },
+                'PRE-OP': { class: 'badge-warning', icon: 'fa-clock', label: 'PRE-OP' },
+                'INIT': { class: 'badge-primary', icon: 'fa-spinner', label: 'INIT' },
+                'ERROR': { class: 'badge-danger', icon: 'fa-times-circle', label: 'ERROR' }
+            };
+            const s = states[state] || { class: 'badge-primary', icon: 'fa-question-circle', label: state };
+            let html = `<span class="badge ${s.class}"><i class="fas ${s.icon} mr-1"></i>${s.label}</span>`;
+            if (hasError) {
+                html += ' <span class="badge badge-danger"><i class="fas fa-exclamation-triangle"></i></span>';
+            }
+            return html;
+        }
+
+        function formatLink(status) {
+            if (status === 'up') {
+                return '<span class="badge badge-success"><i class="fas fa-check mr-1"></i>UP</span>';
+            } else if (status === 'down') {
+                return '<span class="badge badge-danger"><i class="fas fa-times mr-1"></i>DOWN</span>';
+            }
+            return '<span class="badge"><i class="fas fa-question mr-1"></i>?</span>';
+        }
+
+        function addLogEntry(title, content, type = 'info') {
+            const log = document.getElementById('resultsLog');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.innerHTML = `
+                <div class="flex items-center justify-between mb-2">
+                    <span class="font-semibold">${title}</span>
+                    <span class="text-xs text-slate-400">${new Date().toLocaleTimeString()}</span>
+                </div>
+                <div class="text-sm text-slate-300">${content}</div>
+            `;
+            
+            const noResults = log.querySelector('.text-slate-500');
+            if (noResults) noResults.remove();
+            
+            log.insertBefore(entry, log.firstChild);
+        }
+
+        // =================================================================
+        // API Calls
+        // =================================================================
+        async function fetchAPI(endpoint, options = {}) {
+            try {
+                const response = await fetch(`${API_BASE}${endpoint}`, options);
+                return await response.json();
+            } catch (error) {
+                console.error('API Error:', error);
+                showToast('Errore di connessione al server', 'error');
+                return { success: false, error: error.message };
+            }
+        }
+
+        async function loadSystemInfo() {
+            const result = await fetchAPI('/api/system/info');
+            if (result.success) {
+                const data = result.data;
+                document.getElementById('sysHostname').textContent = data.hostname;
+                document.getElementById('sysPython').textContent = data.python_version;
+                document.getElementById('sysPysoem').textContent = data.pysoem_version;
+                
+                updateCodesysStatus(data.codesys_running);
+            }
+        }
+
+        function updateCodesysStatus(isRunning) {
+            const indicator = document.getElementById('codesysIndicator');
+            const btn = document.getElementById('btnCodesysToggle');
+            
+            if (isRunning) {
+                indicator.textContent = 'ATTIVO';
+                indicator.className = 'badge badge-danger';
+                btn.innerHTML = '<i class="fas fa-stop"></i><span>Stop</span>';
+                btn.className = 'btn btn-sm btn-danger';
+                btn.dataset.action = 'stop';
+            } else {
+                indicator.textContent = 'FERMO';
+                indicator.className = 'badge badge-success';
+                btn.innerHTML = '<i class="fas fa-play"></i><span>Start</span>';
+                btn.className = 'btn btn-sm btn-success';
+                btn.dataset.action = 'start';
+            }
+        }
+
+        async function toggleCodesys() {
+            const btn = document.getElementById('btnCodesysToggle');
+            const action = btn.dataset.action || 'stop';
+            
+            showLoading(`${action === 'stop' ? 'Arresto' : 'Avvio'} CODESYS...`);
+            
+            const result = await fetchAPI(`/api/system/codesys/${action}`, { method: 'POST' });
+            hideLoading();
+            
+            if (result.success) {
+                updateCodesysStatus(result.data.is_running);
+                showToast(result.data.message, 'success');
+                addLogEntry('CODESYS', result.data.message, 'success');
+            } else {
+                showToast(`Errore: ${result.error}`, 'error');
+            }
+        }
+
+        async function loadInterfaces() {
+            const result = await fetchAPI('/api/system/interfaces');
+            if (result.success) {
+                const data = result.data;
+                const container = document.getElementById('interfacesList');
+                const select = document.getElementById('scanInterface');
+                
+                container.innerHTML = '';
+                select.innerHTML = '<option value="">Seleziona interfaccia...</option>';
+                
+                // Aggiorna stats
+                document.getElementById('statInterfaces').textContent = data.interfaces.length;
+                
+                data.interfaces.forEach(iface => {
+                    const isEC = detectedEthercatInterface === iface.name;
+                    const linkUp = iface.link_status === 'up';
+                    
+                    const div = document.createElement('div');
+                    div.className = `interface-card ${isEC ? 'active' : ''}`;
+                    div.innerHTML = `
+                        <div class="flex items-center gap-2">
+                            <i class="fas fa-ethernet ${linkUp ? 'text-green-400' : 'text-slate-500'}"></i>
+                            <span class="font-mono font-semibold">${iface.name}</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            ${linkUp ? '<span class="badge badge-success">UP</span>' : '<span class="badge badge-danger">DOWN</span>'}
+                            ${isEC ? '<span class="badge badge-primary">EC</span>' : ''}
+                        </div>
+                    `;
+                    container.appendChild(div);
+                    
+                    const option = document.createElement('option');
+                    option.value = iface.name;
+                    option.textContent = `${iface.name} (${iface.link_status})`;
+                    if (isEC || iface.name === data.current_primary) {
+                        option.selected = true;
+                    }
+                    select.appendChild(option);
+                });
+            }
+        }
+
+        async function detectEthercat() {
+            showLoading('Rilevamento interfaccia EtherCAT...');
+            const result = await fetchAPI('/api/system/detect-ethercat');
+            hideLoading();
+            
+            if (result.success && result.data.detected_interface) {
+                detectedEthercatInterface = result.data.detected_interface;
+                showToast(`EtherCAT rilevato su ${result.data.detected_interface} (${result.data.slave_count} dispositivi)`, 'success');
+                
+                // Aggiorna select
+                const select = document.getElementById('scanInterface');
+                select.value = result.data.detected_interface;
+                
+                // Ricarica interfacce per aggiornare badge EC
+                await loadInterfaces();
+                
+                addLogEntry('Rilevamento', `EtherCAT trovato su <strong>${result.data.detected_interface}</strong> con ${result.data.slave_count} dispositivi`, 'success');
+            } else {
+                showToast('Nessun dispositivo EtherCAT rilevato', 'warning');
+                addLogEntry('Rilevamento', 'Nessun dispositivo EtherCAT trovato su nessuna interfaccia', 'warning');
+            }
+        }
+
+        async function scanEtherCAT() {
+            const iface = document.getElementById('scanInterface').value;
+            if (!iface) {
+                showToast('Seleziona un\'interfaccia', 'warning');
+                return;
+            }
+            
+            showLoading('Scansione EtherCAT in corso...');
+            const result = await fetchAPI(`/api/ethercat/scan/${iface}`);
+            hideLoading();
+            
+            if (result.success) {
+                const data = result.data;
+                updateSlavesTable(data.slaves);
+                updateRingStatus(data.ring_status);
+                
+                document.getElementById('slaveCount').textContent = `${data.slave_count} dispositivi`;
+                document.getElementById('statDevices').textContent = data.slave_count;
+                document.getElementById('statOnline').textContent = data.slaves ? data.slaves.filter(s => s.state === 'OP').length : 0;
+                
+                if (data.slave_count > 0) {
+                    detectedEthercatInterface = iface;
+                    loadInterfaces();
+                    showToast(`Trovati ${data.slave_count} dispositivi EtherCAT`, 'success');
+                    addLogEntry('Scansione EtherCAT', `Trovati <strong>${data.slave_count}</strong> dispositivi su ${iface}`, 'success');
+                } else {
+                    showToast('Nessun dispositivo trovato', 'warning');
+                    addLogEntry('Scansione EtherCAT', `Nessun dispositivo trovato su ${iface}`, 'warning');
+                }
+            } else {
+                showToast(`Errore: ${result.error}`, 'error');
+                addLogEntry('Scansione EtherCAT', `Errore: ${result.error}`, 'error');
+            }
+        }
+
+        function updateSlavesTable(slaves) {
+            const tbody = document.getElementById('slavesTable');
+            
+            if (!slaves || slaves.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="5" class="text-center py-12 text-slate-500">
+                            <i class="fas fa-inbox text-4xl mb-3 block opacity-50"></i>
+                            <p>Nessun dispositivo trovato</p>
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+            
+            tbody.innerHTML = slaves.map(slave => `
+                <tr>
+                    <td class="text-slate-400 font-mono">${slave.index}</td>
+                    <td class="font-semibold">${slave.name}</td>
+                    <td>${formatState(slave.state, slave.has_error)}</td>
+                    <td class="text-sm text-slate-400">${slave.manufacturer}</td>
+                    <td class="text-sm font-mono text-slate-400">${slave.product_code}</td>
+                </tr>
+            `).join('');
+        }
+
+        function updateRingStatus(ring) {
+            if (!ring) return;
+            
+            document.getElementById('ringPrimary').innerHTML = formatLink(ring.primary_link);
+            document.getElementById('ringRedundancy').innerHTML = formatLink(ring.redundancy_link);
+            
+            const statRing = document.getElementById('statRing');
+            const breakInfo = document.getElementById('ringBreakInfo');
+            
+            if (ring.is_closed) {
+                statRing.className = 'ring-status closed';
+                statRing.innerHTML = '<i class="fas fa-check-circle"></i><span>Anello Chiuso</span>';
+                breakInfo.classList.add('hidden');
+            } else {
+                statRing.className = 'ring-status open';
+                statRing.innerHTML = '<i class="fas fa-unlink"></i><span>Anello Aperto</span>';
+                
+                if (ring.break_location) {
+                    breakInfo.classList.remove('hidden');
+                    document.getElementById('ringBreakText').textContent = ring.break_location;
+                }
+            }
+        }
+
+        async function testRing() {
+            showLoading('Test anello in corso...');
+            const result = await fetchAPI('/api/test/ring');
+            hideLoading();
+            
+            if (result.success) {
+                const data = result.data;
+                
+                document.getElementById('ringPrimary').innerHTML = formatLink(data.link_test.details.primary_link);
+                document.getElementById('ringRedundancy').innerHTML = formatLink(data.link_test.details.redundancy_link);
+                
+                let content = `
+                    <div class="grid grid-cols-2 gap-4 mb-2">
+                        <div><strong>Primario:</strong> ${formatLink(data.link_test.details.primary_link)}</div>
+                        <div><strong>Ridondanza:</strong> ${formatLink(data.link_test.details.redundancy_link)}</div>
+                    </div>
+                    <p>${data.link_test.message}</p>
+                `;
+                
+                if (!data.cable_test.success && data.cable_test.details.suggestions) {
+                    content += '<div class="mt-3 p-3 bg-yellow-900/30 rounded-lg text-yellow-300 text-sm"><strong>Suggerimenti:</strong><ul class="list-disc list-inside mt-1">';
+                    data.cable_test.details.suggestions.forEach(s => {
+                        content += `<li>${s}</li>`;
+                    });
+                    content += '</ul></div>';
+                }
+                
+                addLogEntry('Test Anello', content, data.ring_closed ? 'success' : 'warning');
+                
+                const statRing = document.getElementById('statRing');
+                if (data.ring_closed) {
+                    statRing.className = 'ring-status closed';
+                    statRing.innerHTML = '<i class="fas fa-check-circle"></i><span>Anello Chiuso</span>';
+                    showToast('Anello chiuso correttamente', 'success');
+                } else {
+                    statRing.className = 'ring-status open';
+                    statRing.innerHTML = '<i class="fas fa-unlink"></i><span>Anello Aperto</span>';
+                    showToast('Anello aperto - verificare cavi', 'warning');
+                }
+            } else {
+                showToast(`Errore: ${result.error}`, 'error');
+            }
+        }
+
+        async function testLinks() {
+            showLoading('Test link in corso...');
+            const result = await fetchAPI('/api/test/links');
+            hideLoading();
+            
+            if (result.success) {
+                const data = result.data;
+                addLogEntry('Test Link', data.message, data.success ? 'success' : 'warning');
+                showToast(data.message, data.success ? 'success' : 'warning');
+            } else {
+                showToast(`Errore: ${result.error}`, 'error');
+            }
+        }
+
+        async function fullDiagnostic() {
+            showLoading('Diagnostica completa in corso...');
+            const result = await fetchAPI('/api/test/full-diagnostic');
+            hideLoading();
+            
+            if (result.success) {
+                const data = result.data;
+                
+                let content = '<div class="space-y-2">';
+                
+                if (data.tests) {
+                    Object.entries(data.tests).forEach(([name, test]) => {
+                        const icon = test.success ? 
+                            '<i class="fas fa-check-circle text-green-400"></i>' : 
+                            '<i class="fas fa-times-circle text-red-400"></i>';
+                        content += `<div class="flex items-center gap-2">${icon} <strong>${name}:</strong> ${test.message}</div>`;
+                    });
+                }
+                
+                if (data.network_scan) {
+                    content += `<div class="mt-3 pt-3 border-t border-slate-600">
+                        <strong>Scansione:</strong> ${data.network_scan.slave_count} dispositivi trovati
+                    </div>`;
+                    
+                    if (data.network_scan.slaves) {
+                        updateSlavesTable(data.network_scan.slaves);
+                        document.getElementById('statDevices').textContent = data.network_scan.slave_count;
+                    }
+                    if (data.network_scan.ring_status) {
+                        updateRingStatus(data.network_scan.ring_status);
+                    }
+                }
+                
+                content += '</div>';
+                
+                addLogEntry('Diagnostica Completa', content, 'info');
+                showToast('Diagnostica completata', 'success');
+            } else {
+                showToast(`Errore: ${result.error}`, 'error');
+            }
+        }
+
+        // =================================================================
+        // WebSocket
+        // =================================================================
+        function initWebSocket() {
+            try {
+                socket = io();
+                
+                socket.on('connect', () => {
+                    const status = document.getElementById('connectionStatus');
+                    status.innerHTML = `
+                        <span class="w-2 h-2 rounded-full bg-green-500"></span>
+                        <span class="text-green-400 text-sm">Connesso</span>
+                    `;
+                });
+                
+                socket.on('disconnect', () => {
+                    const status = document.getElementById('connectionStatus');
+                    status.innerHTML = `
+                        <span class="w-2 h-2 rounded-full bg-red-500 pulse"></span>
+                        <span class="text-red-400 text-sm">Disconnesso</span>
+                    `;
+                });
+            } catch (e) {
+                console.log('WebSocket non disponibile');
+            }
+        }
+
+        // =================================================================
+        // Event Listeners
+        // =================================================================
+        document.addEventListener('DOMContentLoaded', () => {
+            loadSystemInfo();
+            loadInterfaces();
+            initWebSocket();
+            
+            setInterval(() => {
+                loadInterfaces();
+                loadSystemInfo();
+            }, 10000);
+            
+            document.getElementById('btnScan').addEventListener('click', scanEtherCAT);
+            document.getElementById('btnTestRing').addEventListener('click', testRing);
+            document.getElementById('btnTestLinks').addEventListener('click', testLinks);
+            document.getElementById('btnFullDiag').addEventListener('click', fullDiagnostic);
+            document.getElementById('btnDetectEC').addEventListener('click', detectEthercat);
+            document.getElementById('btnCodesysToggle').addEventListener('click', toggleCodesys);
+            
+            document.getElementById('btnClearLog').addEventListener('click', () => {
+                document.getElementById('resultsLog').innerHTML = `
+                    <div class="text-slate-500 text-sm text-center py-8">
+                        <i class="fas fa-clipboard text-3xl mb-2 block opacity-50"></i>
+                        Nessun risultato
+                    </div>
+                `;
+            });
+        });
+    </script>
+</body>
+</html>
